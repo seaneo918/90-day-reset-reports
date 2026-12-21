@@ -757,6 +757,9 @@
     if (ev.key !== STORE_KEY) return;
     store = loadStore(); drawHeader(); drawSections();
   });
+  window.addEventListener("pageshow", function (ev) {   // 뒤로 가기로 돌아왔을 때 (bfcache)
+    if (ev.persisted) { store = loadStore(); drawHeader(); drawSections(); }
+  });
 
   function drawSections() {
     main.textContent = "";

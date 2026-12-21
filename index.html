@@ -28,27 +28,33 @@ footer{margin-top:28px;color:var(--ink-2);font-size:12px}
 (function () {
   "use strict";
   var W = JSON.parse(document.getElementById("idx-data").textContent);
-  var s = {};
-  try { s = JSON.parse(localStorage.getItem("dr90-checks-v1") || "{}"); } catch (e) {}
-  var o = s.o || {}, c = s.c || {}, D = 0, T = 0, changed = 0;
-  W.forEach(function (w) {
-    var done = w.done, total = w.total, seen = {};
-    w.items.forEach(function (it) {
-      var n = seen[it.text] = (seen[it.text] || 0) + 1;
-      var k = w.week + "|" + it.text + (n > 1 ? "#" + n : "");
-      if (Object.prototype.hasOwnProperty.call(o, k) && o[k] !== it.checked) { done += o[k] ? 1 : -1; changed++; }
+  function draw() {
+    var s = {};
+    try { s = JSON.parse(localStorage.getItem("dr90-checks-v1") || "{}"); } catch (e) {}
+    var o = s.o || {}, c = s.c || {}, D = 0, T = 0, changed = 0;
+    W.forEach(function (w) {
+      var done = w.done, total = w.total, seen = {};
+      w.items.forEach(function (it) {
+        var n = seen[it.text] = (seen[it.text] || 0) + 1;
+        var k = w.week + "|" + it.text + (n > 1 ? "#" + n : "");
+        if (Object.prototype.hasOwnProperty.call(o, k) && o[k] !== it.checked) { done += o[k] ? 1 : -1; changed++; }
+      });
+      (c[String(w.week)] || []).forEach(function (x) { total++; if (x.checked) done++; changed++; });
+      D += done; T += total;
+      var row = document.querySelector('.row[data-week="' + w.week + '"]');
+      if (row) {
+        row.querySelector(".n").textContent = done + " / " + total;
+        row.querySelector(".bar i").style.width = (total ? Math.round(done * 100 / total) : 0) + "%";
+      }
     });
-    (c[String(w.week)] || []).forEach(function (x) { total++; if (x.checked) done++; changed++; });
-    D += done; T += total;
-    var row = document.querySelector('.row[data-week="' + w.week + '"]');
-    if (row) {
-      row.querySelector(".n").textContent = done + " / " + total;
-      row.querySelector(".bar i").style.width = (total ? Math.round(done * 100 / total) : 0) + "%";
-    }
-  });
-  document.getElementById("idx-done").textContent = D;
-  document.getElementById("idx-total").textContent = T;
-  if (changed) document.getElementById("idx-local").hidden = false;
+    document.getElementById("idx-done").textContent = D;
+    document.getElementById("idx-total").textContent = T;
+    document.getElementById("idx-local").hidden = !changed;
+  }
+  draw();
+  // 다른 탭에서 체크하거나, 주 페이지에서 뒤로 가기로 돌아왔을 때 다시 계산
+  window.addEventListener("storage", function (ev) { if (ev.key === "dr90-checks-v1") draw(); });
+  window.addEventListener("pageshow", function (ev) { if (ev.persisted) draw(); });
 })();
 </script>
 </body></html>
