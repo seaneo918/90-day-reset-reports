@@ -96,7 +96,31 @@
   .home-link { margin-left: 12px; color: var(--accent); text-decoration: none; text-transform: none; letter-spacing: 0; }
   .home-link:hover { text-decoration: underline; }
   footer { color: var(--ink-2); font-size: 12px; margin-top: 28px; }
-  @media print { nav.toc, .to-toc { display: none; } section.card { break-inside: avoid; } }
+
+  /* 브라우저 체크 (localStorage) */
+  .cb { flex: 0 0 auto; width: 18px; height: 18px; margin: 3px 1px 0; accent-color: var(--done); cursor: pointer; }
+  .cb-label { cursor: pointer; }
+  .changed-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--check); margin-left: 7px; vertical-align: 2px; }
+  .badge.mine { background: var(--surface-2); color: var(--accent); }
+  .del-btn { flex: 0 0 auto; font: inherit; font-size: 17px; line-height: 1; border: 0; background: none; color: var(--ink-2);
+    cursor: pointer; padding: 3px 7px; border-radius: 6px; }
+  .del-btn:hover { color: var(--todo); background: var(--surface-2); }
+  .week-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+  .add-btn { font: inherit; font-size: 13px; cursor: pointer; border-radius: 999px; border: 1px dashed var(--line);
+    background: transparent; color: var(--accent); padding: 5px 12px; }
+  .add-btn:hover { border-color: var(--accent); }
+  .add-form { display: flex; gap: 6px; flex: 1 1 100%; }
+  .add-form[hidden] { display: none; }
+  .add-form input { flex: 1; min-width: 0; font: inherit; font-size: 14px; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; }
+  .add-form button { font: inherit; font-size: 13px; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); padding: 6px 12px; }
+  .add-form button[type="submit"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .link-btn { font: inherit; font-size: 12px; border: 0; background: none; color: var(--ink-2); text-decoration: underline; cursor: pointer; padding: 2px; }
+  .local-note { font-size: 12px; color: var(--ink-2); margin: 0; }
+  .cb:focus-visible, .del-btn:focus-visible, .add-btn:focus-visible, .link-btn:focus-visible,
+  .add-form input:focus-visible, .add-form button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media print { nav.toc, .to-toc, .week-tools, .del-btn { display: none; } section.card { break-inside: avoid; } }
 </style>
 </head>
 <body>
@@ -541,6 +565,33 @@
   var tabWeeks = weeks.concat(D.extraTabs || []);
   function weekData(n) { return tabWeeks.filter(function (w) { return w.week === n; })[0]; }
 
+  // ---- 브라우저 체크 (localStorage, 이 브라우저에만 저장) ----
+  // o: { "주|항목 원문[#n]": true/false } 원문과 다르게 바꾼 것만. c: { "주": [{id, text, checked}] } 직접 추가한 항목.
+  // 같은 사이트의 index / all / week-N 페이지가 같은 저장값을 쓴다 (index.html 스크립트와 키 규칙이 같아야 한다).
+  var STORE_KEY = "dr90-checks-v1";
+  var HAS = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+  function loadStore() {
+    try { var s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); return { o: s.o || {}, c: s.c || {} }; }
+    catch (e) { return { o: {}, c: {} }; }
+  }
+  var store = loadStore();
+  var canStore = (function () { try { localStorage.setItem(STORE_KEY + ":t", "1"); localStorage.removeItem(STORE_KEY + ":t"); return true; } catch (e) { return false; } })();
+  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {} }
+  function itemKeys(w) {
+    var seen = {};
+    return (w.items || []).map(function (it) { var n = seen[it.text] = (seen[it.text] || 0) + 1; return w.week + "|" + it.text + (n > 1 ? "#" + n : ""); });
+  }
+  function customs(w) { return store.c[String(w.week)] || []; }
+  function eff(w) {   // 원문 + 이 브라우저에서 바꾼 것
+    var done = w.done || 0, total = w.total || 0, changed = 0;
+    itemKeys(w).forEach(function (k, i) {
+      if (HAS(store.o, k) && store.o[k] !== !!w.items[i].checked) { done += store.o[k] ? 1 : -1; changed++; }
+    });
+    customs(w).forEach(function (c) { total++; if (c.checked) done++; changed++; });
+    return { done: done, total: total, changed: changed };
+  }
+  var uid = 0;
+
   // ---- Week picker (Dropdown) ----
   var picker = document.getElementById("week-select");
   picker.appendChild(el("option", { value: "all", text: "전체 (Week " + weeks.map(function (w) { return w.week; }).join(", ") + ")" }));
@@ -565,17 +616,18 @@
     meta.appendChild(el("span", { cls: "status" + (D.status === "final" ? " final" : ""), text: D.status === "final" ? "Final" : "Draft · 검토 전" }));
     prog.textContent = "";
     var shown = TAB === null ? weeks : (wd ? [wd] : []);
-    var done = 0, total = 0;
-    shown.forEach(function (w) { done += w.done; total += w.total; });
+    var done = 0, total = 0, changed = 0;
+    shown.forEach(function (w) { var e = eff(w); done += e.done; total += e.total; changed += e.changed; });
     var pct = total ? Math.round(done * 100 / total) : 0;
-    prog.appendChild(el("div", { cls: "progress-total" }, [el("b", { text: done + " / " + total }), el("span", { cls: "meta", text: (TAB === null ? "체크 완료 (" : "Week " + TAB + " 체크 완료 (") + pct + "%) · 체크박스 원문 기준" }), total ? null : el("span", { cls: "badge", text: "확인 필요" })]));
+    prog.appendChild(el("div", { cls: "progress-total" }, [el("b", { text: done + " / " + total }), el("span", { cls: "meta", text: (TAB === null ? "체크 완료 (" : "Week " + TAB + " 체크 완료 (") + pct + "%) · " + (changed ? "원문 + 이 브라우저에서 바꾼 것" : "체크박스 원문 기준") }), total ? null : el("span", { cls: "badge", text: "확인 필요" })]));
     var bar = el("div", { cls: "bar" }); bar.appendChild(el("i", { style: "width:" + pct + "%" })); prog.appendChild(bar);
     if (TAB === null) {
       var rows = el("div", { cls: "week-rows" });
       weeks.forEach(function (w) {
-        var p = w.total ? Math.round(w.done * 100 / w.total) : 0;
+        var e = eff(w);
+        var p = e.total ? Math.round(e.done * 100 / e.total) : 0;
         var b = el("div", { cls: "bar" }); b.appendChild(el("i", { style: "width:" + p + "%" }));
-        rows.appendChild(el("div", { cls: "week-row" }, [el("span", { text: "Week " + w.week }), b, el("span", { text: w.done + " / " + w.total })]));
+        rows.appendChild(el("div", { cls: "week-row" }, [el("span", { text: "Week " + w.week }), b, el("span", { text: e.done + " / " + e.total })]));
       });
       prog.appendChild(rows);
     }
@@ -612,17 +664,99 @@
     tocBox.appendChild(btn);
   });
 
+  function checkLi(o) {   // o: text, depth, checked, key, changed, custom, onToggle, onDelete
+    var id = "cb-" + (++uid);
+    var cb = el("input", { type: "checkbox", id: id, cls: "cb", "data-k": o.key });
+    cb.checked = !!o.checked;
+    cb.addEventListener("change", function () { o.onToggle(cb.checked); });
+    var body = el("div", { cls: "body" }, [
+      el("label", { "for": id, cls: "cb-label", text: o.text }),
+      o.custom ? el("span", { cls: "badge mine", text: "직접 추가" }) : null,
+      o.changed ? el("span", { cls: "changed-dot", role: "img", title: "이 브라우저에서 바꿈", "aria-label": "이 브라우저에서 바꿈" }) : null
+    ]);
+    var kids = [cb, body];
+    if (o.onDelete) {
+      var del = el("button", { type: "button", cls: "del-btn", "aria-label": "삭제: " + o.text, title: "삭제", text: "×" });
+      del.addEventListener("click", o.onDelete);
+      kids.push(del);
+    }
+    return el("li", { cls: o.depth ? "depth-" + Math.min(o.depth, 2) : "" }, [el("div", { cls: "row" }, kids)]);
+  }
+
   function weekBlock(w) {
     var blk = el("div", { cls: "week-block" });
-    blk.appendChild(el("div", { cls: "week-head" }, [el("h3", { text: "Week " + w.week + " · " + w.title }), el("span", { cls: "count", text: (w.period ? w.period + " · " : "") + w.done + " / " + w.total })]));
-    var srcs = sources([{ label: w.sourceLabel || w.source, path: w.source }]); if (srcs) blk.appendChild(srcs);
-    var ul = el("ul", { cls: "items" });
-    (w.items || []).forEach(function (it) { ul.appendChild(itemLi({ text: it.text, depth: it.depth }, { mark: it.checked ? "done" : "todo" })); });
-    if (!(w.items || []).length) ul.appendChild(itemLi({ text: "체크리스트 항목 없음", needsCheck: true }));
-    blk.appendChild(ul);
-    if (w.note) blk.appendChild(el("div", { cls: "note", text: w.note }));
+    var wk = String(w.week), adding = false;
+    function refresh(focusKey) {
+      var a = document.activeElement;
+      var k = focusKey || (a && blk.contains(a) ? a.getAttribute("data-k") : null);
+      save(); draw(); drawHeader();
+      if (k) { var t = blk.querySelector('[data-k="' + k.replace(/["\\]/g, "\\$&") + '"]'); if (t) t.focus(); }
+    }
+    function draw() {
+      blk.textContent = "";
+      var e = eff(w);
+      blk.appendChild(el("div", { cls: "week-head" }, [el("h3", { text: "Week " + w.week + " · " + w.title }), el("span", { cls: "count", text: (w.period ? w.period + " · " : "") + e.done + " / " + e.total })]));
+      var srcs = sources([{ label: w.sourceLabel || w.source, path: w.source }]); if (srcs) blk.appendChild(srcs);
+      var ul = el("ul", { cls: "items" });
+      var keys = itemKeys(w);
+      (w.items || []).forEach(function (it, i) {
+        var key = keys[i], def = !!it.checked;
+        var on = HAS(store.o, key) ? store.o[key] : def;
+        ul.appendChild(checkLi({ text: it.text, depth: it.depth, checked: on, key: key, changed: on !== def,
+          onToggle: function (v) { if (v === def) delete store.o[key]; else store.o[key] = v; refresh(); } }));
+      });
+      customs(w).forEach(function (c) {
+        ul.appendChild(checkLi({ text: c.text, checked: c.checked, key: "c-" + c.id, custom: true,
+          onToggle: function (v) { c.checked = v; refresh(); },
+          onDelete: function () { store.c[wk] = customs(w).filter(function (x) { return x !== c; }); if (!store.c[wk].length) delete store.c[wk]; refresh("add-" + wk); } }));
+      });
+      if (!(w.items || []).length && !customs(w).length) ul.appendChild(itemLi({ text: "체크리스트 항목 없음", needsCheck: true }));
+      blk.appendChild(ul);
+
+      // + 항목 추가, 원래대로
+      var tools = el("div", { cls: "week-tools" });
+      var addBtn = el("button", { type: "button", cls: "add-btn", "data-k": "add-" + wk, "aria-expanded": adding ? "true" : "false", text: "+ 항목 추가" });
+      var input = el("input", { type: "text", "data-k": "input-" + wk, "aria-label": "Week " + w.week + "에 추가할 항목", placeholder: "추가할 항목을 쓰고 Enter", maxlength: "200" });
+      var form = el("form", { cls: "add-form" }, [input, el("button", { type: "submit", text: "추가" }), (function () {
+        var x = el("button", { type: "button", text: "취소" });
+        x.addEventListener("click", function () { adding = false; refresh("add-" + wk); });
+        return x;
+      })()]);
+      if (!adding) form.setAttribute("hidden", "");
+      addBtn.addEventListener("click", function () { adding = !adding; refresh(adding ? "input-" + wk : "add-" + wk); });
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var t = input.value.trim(); if (!t) return;
+        (store.c[wk] = customs(w)).push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: t, checked: false });
+        refresh("input-" + wk);
+      });
+      input.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { adding = false; refresh("add-" + wk); } });
+      tools.appendChild(addBtn);
+      if (e.changed) {
+        var reset = el("button", { type: "button", cls: "link-btn", "data-k": "reset-" + wk, text: "원래대로" });
+        reset.addEventListener("click", function () {
+          var n = customs(w).length;
+          if (!confirm("Week " + w.week + "를 체크리스트 원래 상태로 돌릴까요?" + (n ? " 직접 추가한 항목 " + n + "개도 지워집니다." : ""))) return;
+          Object.keys(store.o).forEach(function (k) { if (k.indexOf(wk + "|") === 0) delete store.o[k]; });
+          delete store.c[wk];
+          refresh("add-" + wk);
+        });
+        tools.appendChild(reset);
+      }
+      tools.appendChild(form);
+      tools.appendChild(el("p", { cls: "local-note", text: canStore ? "체크와 직접 추가한 항목은 이 브라우저에만 저장돼요. 다른 기기에서는 보이지 않아요." : "이 브라우저는 저장을 막고 있어서, 새로고침하면 바꾼 체크가 사라져요." }));
+      blk.appendChild(tools);
+      if (w.note) blk.appendChild(el("div", { cls: "note", text: w.note }));
+    }
+    draw();
     return blk;
   }
+
+  // 다른 탭(예: index.html, 다른 주 페이지)에서 바꾸면 다시 그린다
+  window.addEventListener("storage", function (ev) {
+    if (ev.key !== STORE_KEY) return;
+    store = loadStore(); drawHeader(); drawSections();
+  });
 
   function drawSections() {
     main.textContent = "";
